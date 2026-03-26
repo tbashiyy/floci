@@ -9,14 +9,20 @@ public class Target {
     private String arn;
     private String input;
     private String inputPath;
+    private String messageGroupId;
 
     public Target() {}
 
     public Target(String id, String arn, String input, String inputPath) {
+        this(id, arn, input, inputPath, null);
+    }
+
+    public Target(String id, String arn, String input, String inputPath, String messageGroupId) {
         this.id = id;
         this.arn = arn;
         this.input = input;
         this.inputPath = inputPath;
+        this.messageGroupId = messageGroupId;
     }
 
     public String getId() { return id; }
@@ -30,4 +36,7 @@ public class Target {
 
     public String getInputPath() { return inputPath; }
     public void setInputPath(String inputPath) { this.inputPath = inputPath; }
+
+    public String getMessageGroupId() { return messageGroupId; }
+    public void setMessageGroupId(String messageGroupId) { this.messageGroupId = messageGroupId; }
 }

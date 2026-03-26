@@ -8,6 +8,8 @@ import io.github.hectorvent.floci.services.eventbridge.model.EventBus;
 import io.github.hectorvent.floci.services.eventbridge.model.Rule;
 import io.github.hectorvent.floci.services.eventbridge.model.RuleState;
 import io.github.hectorvent.floci.services.eventbridge.model.Target;
+import io.github.hectorvent.floci.services.sqs.SqsService;
+import io.github.hectorvent.floci.services.sqs.model.Message;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -313,5 +315,75 @@ class EventBridgeServiceTest {
 
         EventBridgeService.PutEventsResult result = service.putEvents(entries, REGION);
         assertEquals(1, result.failedCount());
+    }
+
+    // ──────────────────────────── SqsParameters ────────────────────────────
+
+    @Test
+    void targetPreservesMessageGroupId() {
+        service.putRule("fifo-rule", null,
+                "{\"source\":[\"my.app\"]}", null, RuleState.ENABLED,
+                null, null, null, REGION);
+
+        Target target = new Target("t1",
+                "arn:aws:sqs:us-east-1:000000000000:my-queue.fifo",
+                null, null, "my-group");
+        service.putTargets("fifo-rule", null, List.of(target), REGION);
+
+        List<Target> stored = service.listTargetsByRule("fifo-rule", null, REGION);
+        assertEquals(1, stored.size());
+        assertEquals("my-group", stored.getFirst().getMessageGroupId());
+    }
+
+    @Test
+    void targetWithoutMessageGroupIdReturnsNull() {
+        service.putRule("std-rule", null,
+                "{\"source\":[\"my.app\"]}", null, RuleState.ENABLED,
+                null, null, null, REGION);
+
+        Target target = new Target("t1",
+                "arn:aws:sqs:us-east-1:000000000000:my-queue",
+                null, null);
+        service.putTargets("std-rule", null, List.of(target), REGION);
+
+        List<Target> stored = service.listTargetsByRule("std-rule", null, REGION);
+        assertEquals(1, stored.size());
+        assertNull(stored.getFirst().getMessageGroupId());
+    }
+
+    @Test
+    void putEventsDeliversToFifoSqsWithMessageGroupId() {
+        String queueName = "fifo-queue.fifo";
+        String sqsArn = "arn:aws:sqs:" + REGION + ":000000000000:" + queueName;
+        String messageGroupId = "order-group";
+
+        RegionResolver regionResolver = new RegionResolver(REGION, "000000000000");
+        SqsService sqsService = new SqsService(
+                new InMemoryStorage<>(), new InMemoryStorage<>(), new InMemoryStorage<>(),
+                30, 262144, "http://localhost:4566", regionResolver);
+
+        sqsService.createQueue(queueName, Map.of("FifoQueue", "true",
+                "ContentBasedDeduplication", "true"), REGION);
+
+        EventBridgeService ebWithSqs = new EventBridgeService(
+                new InMemoryStorage<>(), new InMemoryStorage<>(), new InMemoryStorage<>(),
+                regionResolver, null, sqsService, null, new ObjectMapper());
+
+        ebWithSqs.putRule("fifo-rule", null,
+                "{\"source\":[\"my.app\"]}", null, RuleState.ENABLED,
+                null, null, null, REGION);
+
+        Target target = new Target("t1", sqsArn, null, null, messageGroupId);
+        ebWithSqs.putTargets("fifo-rule", null, List.of(target), REGION);
+
+        List<Map<String, Object>> entries = List.of(
+                Map.of("Source", "my.app", "DetailType", "Order", "Detail", "{\"id\":\"123\"}")
+        );
+        EventBridgeService.PutEventsResult result = ebWithSqs.putEvents(entries, REGION);
+        assertEquals(0, result.failedCount());
+
+        String queueUrl = "http://localhost:4566/000000000000/" + queueName;
+        List<Message> messages = sqsService.receiveMessage(queueUrl, 10, 30, 0, REGION);
+        assertEquals(1, messages.size());
     }
 }

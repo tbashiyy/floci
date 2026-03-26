@@ -171,11 +171,13 @@ public class EventBridgeHandler {
             for (JsonNode t : targetsNode) {
                 String input = t.path("Input").asText("");
                 String inputPath = t.path("InputPath").asText("");
+                String messageGroupId = t.path("SqsParameters").path("MessageGroupId").asText(null);
                 Target target = new Target(
                         t.path("Id").asText(null),
                         t.path("Arn").asText(null),
                         input.isEmpty() ? null : input,
-                        inputPath.isEmpty() ? null : inputPath
+                        inputPath.isEmpty() ? null : inputPath,
+                        messageGroupId
                 );
                 targets.add(target);
             }
@@ -222,6 +224,11 @@ public class EventBridgeHandler {
             }
             if (t.getInputPath() != null) {
                 node.put("InputPath", t.getInputPath());
+            }
+            if (t.getMessageGroupId() != null) {
+                ObjectNode sqsParams = objectMapper.createObjectNode();
+                sqsParams.put("MessageGroupId", t.getMessageGroupId());
+                node.set("SqsParameters", sqsParams);
             }
             targetsArray.add(node);
         }
